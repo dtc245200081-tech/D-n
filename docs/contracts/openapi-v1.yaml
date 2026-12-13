@@ -1,0 +1,268 @@
+openapi: 3.0.3
+info:
+  title: Course Registration API
+  version: 1.0.0
+  description: REST API v1 for Real-time Course Registration System
+servers:
+  - url: /api
+paths:
+  /courses:
+    get:
+      summary: List courses with remaining seats
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Paged list of courses
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PagedCoursesResponse'
+        '503':
+          description: Capacity service unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /courses/{id}:
+    get:
+      summary: Get course detail
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Course details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseDto'
+        '400':
+          description: Invalid UUID
+        '404':
+          description: Course not found
+        '503':
+          description: Capacity service unavailable
+  /registrations:
+    post:
+      summary: Create a course registration
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            maxLength: 128
+        - name: X-Correlation-ID
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRegistrationRequest'
+      responses:
+        '201':
+          description: Registration confirmed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateRegistrationResponse'
+        '400':
+          description: Invalid input or UUID
+        '404':
+          description: Student or course not found
+        '409':
+          description: Duplicate registration or course full
+        '503':
+          description: Dependent service unavailable
+  /registrations/{id}:
+    delete:
+      summary: Cancel a confirmed registration
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Registration cancelled (idempotent if already cancelled)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancelRegistrationResponse'
+        '404':
+          description: Registration not found
+        '409':
+          description: Registration state cannot be cancelled
+        '503':
+          description: Capacity service unavailable
+  /students/{studentId}/registrations:
+    get:
+      summary: List student registrations
+      parameters:
+        - name: studentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, all]
+            default: active
+      responses:
+        '200':
+          description: Student registrations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudentRegistrationsResponse'
+        '404':
+          description: Student not found
+components:
+  schemas:
+    CourseDto:
+      type: object
+      required: [id, courseCode, courseName, capacity, registeredCount, remainingSeats, capacityVersion]
+      properties:
+        id:
+          type: string
+          format: uuid
+        courseCode:
+          type: string
+        courseName:
+          type: string
+        capacity:
+          type: integer
+        registeredCount:
+          type: integer
+        remainingSeats:
+          type: integer
+        capacityVersion:
+          type: integer
+          format: int64
+    PagedCoursesResponse:
+      type: object
+      required: [items, page, pageSize, totalCount]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CourseDto'
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        totalCount:
+          type: integer
+    CreateRegistrationRequest:
+      type: object
+      required: [studentId, courseId]
+      properties:
+        studentId:
+          type: string
+          format: uuid
+        courseId:
+          type: string
+          format: uuid
+    CreateRegistrationResponse:
+      type: object
+      required: [registrationId, status, courseId, remainingSeats, capacityVersion]
+      properties:
+        registrationId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [Pending, Confirmed, Rejected]
+        courseId:
+          type: string
+          format: uuid
+        remainingSeats:
+          type: integer
+        capacityVersion:
+          type: integer
+          format: int64
+    CancelRegistrationResponse:
+      type: object
+      required: [registrationId, status, remainingSeats, capacityVersion]
+      properties:
+        registrationId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [Cancelling, Cancelled]
+        remainingSeats:
+          type: integer
+        capacityVersion:
+          type: integer
+          format: int64
+    StudentRegistrationsResponse:
+      type: object
+      required: [studentId, items]
+      properties:
+        studentId:
+          type: string
+          format: uuid
+        items:
+          type: array
+          items:
+            type: object
+            required: [registrationId, courseId, status, createdAt]
+            properties:
+              registrationId:
+                type: string
+                format: uuid
+              courseId:
+                type: string
+                format: uuid
+              courseCode:
+                type: string
+              courseName:
+                type: string
+              status:
+                type: string
+              createdAt:
+                type: string
+                format: date-time
+    ProblemDetails:
+      type: object
+      required: [type, title, status, code, detail, traceId]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+        detail:
+          type: string
+        traceId:
+          type: string

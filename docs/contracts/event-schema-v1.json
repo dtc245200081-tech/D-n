@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://course-registration.local/schemas/event-schema-v1.json",
+  "title": "CourseRegistrationEventEnvelopeV1",
+  "description": "RabbitMQ event envelope for RegistrationCreated and RegistrationCancelled (Exchange: registration.events, Type: topic, Durable: true)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "eventType",
+    "schemaVersion",
+    "occurredAt",
+    "correlationId",
+    "registrationId",
+    "studentId",
+    "courseId",
+    "remainingSeats",
+    "capacityVersion"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique event identifier used by consumers for idempotent deduplication"
+    },
+    "eventType": {
+      "type": "string",
+      "enum": ["RegistrationCreated", "RegistrationCancelled"]
+    },
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 timestamp"
+    },
+    "correlationId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "End-to-end trace identifier propagated across REST -> gRPC -> RabbitMQ -> SignalR/Audit"
+    },
+    "registrationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "studentId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "courseId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "remainingSeats": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "capacityVersion": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "examples": [
+    {
+      "eventId": "4f8b92a1-2e4d-4d4a-9c7e-1234567890ab",
+      "eventType": "RegistrationCreated",
+      "schemaVersion": 1,
+      "occurredAt": "2026-12-13T10:00:00Z",
+      "correlationId": "corr-9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+      "registrationId": "a1b2c3d4-1111-4222-8333-444455556666",
+      "studentId": "11111111-1111-4111-8111-111111111111",
+      "courseId": "22222222-2222-4222-8222-222222222222",
+      "remainingSeats": 19,
+      "capacityVersion": 12
+    },
+    {
+      "eventId": "7d1a33f0-9c2b-4a8e-b3c1-abcdef123456",
+      "eventType": "RegistrationCancelled",
+      "schemaVersion": 1,
+      "occurredAt": "2026-12-13T10:05:00Z",
+      "correlationId": "corr-8e4c1a2b-1234-4567-89ab-cdef01234567",
+      "registrationId": "a1b2c3d4-1111-4222-8333-444455556666",
+      "studentId": "11111111-1111-4111-8111-111111111111",
+      "courseId": "22222222-2222-4222-8222-222222222222",
+      "remainingSeats": 20,
+      "capacityVersion": 13
+    }
+  ]
+}

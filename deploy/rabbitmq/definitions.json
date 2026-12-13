@@ -1,0 +1,63 @@
+{
+  "exchanges": [
+    {
+      "name": "registration.events",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    }
+  ],
+  "queues": [
+    {
+      "name": "registration.notification.queue",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "registration.audit.queue",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    }
+  ],
+  "bindings": [
+    {
+      "source": "registration.events",
+      "vhost": "/",
+      "destination": "registration.notification.queue",
+      "destination_type": "queue",
+      "routing_key": "registration.created",
+      "arguments": {}
+    },
+    {
+      "source": "registration.events",
+      "vhost": "/",
+      "destination": "registration.notification.queue",
+      "destination_type": "queue",
+      "routing_key": "registration.cancelled",
+      "arguments": {}
+    },
+    {
+      "source": "registration.events",
+      "vhost": "/",
+      "destination": "registration.audit.queue",
+      "destination_type": "queue",
+      "routing_key": "registration.created",
+      "arguments": {}
+    },
+    {
+      "source": "registration.events",
+      "vhost": "/",
+      "destination": "registration.audit.queue",
+      "destination_type": "queue",
+      "routing_key": "registration.cancelled",
+      "arguments": {}
+    }
+  ]
+}

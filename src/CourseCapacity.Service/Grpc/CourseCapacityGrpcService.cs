@@ -1,0 +1,79 @@
+using CourseCapacity.Contracts;
+using CourseCapacity.Service.Persistence;
+using Grpc.Core;
+using Shared.Contracts.Observability;
+
+namespace CourseCapacity.Service.Grpc;
+
+public sealed class CourseCapacityGrpcService(
+    ICourseCapacityRepository repository,
+    ILogger<CourseCapacityGrpcService> logger)
+    : CourseCapacity.Contracts.CourseCapacity.CourseCapacityBase
+{
+    public override async Task<ListCoursesResponse> ListCourses(ListCoursesRequest request, ServerCallContext context)
+    {
+        var page = request.Page < 1 ? 1 : request.Page;
+        var pageSize = request.PageSize is < 1 or > 100 ? 20 : request.PageSize;
+
+        var (items, totalCount) = await repository.ListCoursesAsync(page, pageSize, context.CancellationToken);
+        var response = new ListCoursesResponse { TotalCount = totalCount };
+        response.Courses.AddRange(items.Select(MapCourse));
+        return response;
+    }
+
+    public override async Task<CourseResponse> GetCourse(GetCourseRequest request, ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.CourseId, out var courseId))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid course_id UUID."));
+        }
+
+        var course = await repository.GetCourseAsync(courseId, context.CancellationToken);
+        return course is null
+            ? new CourseResponse()
+            : new CourseResponse { Course = MapCourse(course) };
+    }
+
+    public override async Task<SeatOperationResponse> ReserveSeat(ReserveSeatRequest request, ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.RegistrationId, out var registrationId) ||
+            !Guid.TryParse(request.CourseId, out var courseId))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid registration_id or course_id UUID."));
+        }
+
+        var correlationId = context.RequestHeaders.GetValue(CorrelationConstants.GrpcMetadataKey) ?? "missing";
+        logger.LogInformation(
+            "gRPC ReserveSeat requested. CorrelationId={CorrelationId} RegistrationId={RegistrationId} CourseId={CourseId}",
+            correlationId, registrationId, courseId);
+
+        return await repository.ReserveSeatAsync(registrationId, courseId, context.CancellationToken);
+    }
+
+    public override async Task<SeatOperationResponse> ReleaseSeat(ReleaseSeatRequest request, ServerCallContext context)
+    {
+        if (!Guid.TryParse(request.RegistrationId, out var registrationId) ||
+            !Guid.TryParse(request.CourseId, out var courseId))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid registration_id or course_id UUID."));
+        }
+
+        var correlationId = context.RequestHeaders.GetValue(CorrelationConstants.GrpcMetadataKey) ?? "missing";
+        logger.LogInformation(
+            "gRPC ReleaseSeat requested. CorrelationId={CorrelationId} RegistrationId={RegistrationId} CourseId={CourseId}",
+            correlationId, registrationId, courseId);
+
+        return await repository.ReleaseSeatAsync(registrationId, courseId, context.CancellationToken);
+    }
+
+    private static Course MapCourse(Domain.Course c) => new()
+    {
+        Id = c.Id.ToString("D"),
+        CourseCode = c.CourseCode,
+        CourseName = c.CourseName,
+        Capacity = c.Capacity,
+        RegisteredCount = c.RegisteredCount,
+        RemainingSeats = c.RemainingSeats,
+        CapacityVersion = c.Version
+    };
+}

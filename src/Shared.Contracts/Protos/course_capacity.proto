@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+option csharp_namespace = "CourseCapacity.Contracts";
+package coursecapacity.v1;
+
+service CourseCapacity {
+  rpc ListCourses (ListCoursesRequest) returns (ListCoursesResponse);
+  rpc GetCourse (GetCourseRequest) returns (CourseResponse);
+  rpc ReserveSeat (ReserveSeatRequest) returns (SeatOperationResponse);
+  rpc ReleaseSeat (ReleaseSeatRequest) returns (SeatOperationResponse);
+}
+
+message ListCoursesRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+}
+
+message ListCoursesResponse {
+  repeated Course courses = 1;
+  int32 total_count = 2;
+}
+
+message GetCourseRequest {
+  string course_id = 1;
+}
+
+message CourseResponse {
+  optional Course course = 1;
+}
+
+message Course {
+  string id = 1;
+  string course_code = 2;
+  string course_name = 3;
+  int32 capacity = 4;
+  int32 registered_count = 5;
+  int32 remaining_seats = 6;
+  int64 capacity_version = 7;
+}
+
+message ReserveSeatRequest {
+  string registration_id = 1;
+  string course_id = 2;
+}
+
+message ReleaseSeatRequest {
+  string registration_id = 1;
+  string course_id = 2;
+}
+
+message SeatOperationResponse {
+  bool success = 1;
+  string result_code = 2;
+  int32 remaining_seats = 3;
+  int64 capacity_version = 4;
+}
