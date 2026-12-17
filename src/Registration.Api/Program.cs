@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using Npgsql;
 using Registration.Api.Application;
 using Registration.Api.Endpoints;
 using Registration.Api.Infrastructure;
@@ -13,6 +14,8 @@ builder.Services.Configure<OutboxOptions>(
     builder.Configuration.GetSection(OutboxOptions.SectionName));
 builder.Services.Configure<RabbitMqOptions>(
     builder.Configuration.GetSection(RabbitMqOptions.SectionName));
+builder.Services.Configure<RecoveryOptions>(
+    builder.Configuration.GetSection(RecoveryOptions.SectionName));
 
 builder.Services.AddGrpcClient<CourseCapacity.Contracts.CourseCapacity.CourseCapacityClient>((sp, o) =>
 {
@@ -21,7 +24,20 @@ builder.Services.AddGrpcClient<CourseCapacity.Contracts.CourseCapacity.CourseCap
 });
 
 builder.Services.AddScoped<ICapacityGrpcClient, CapacityGrpcClient>();
-builder.Services.AddScoped<IRegistrationRepository, UnimplementedRegistrationRepository>();
+builder.Services.AddScoped<IRegistrationSagaService, RegistrationSagaService>();
+
+var regConn = builder.Configuration.GetConnectionString("Registration");
+if (!string.IsNullOrWhiteSpace(regConn))
+{
+    builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(regConn));
+    builder.Services.AddScoped<IRegistrationRepository, PostgresRegistrationRepository>();
+    builder.Services.AddHostedService<RegistrationRecoveryWorker>();
+}
+else
+{
+    builder.Services.AddScoped<IRegistrationRepository, UnimplementedRegistrationRepository>();
+}
+
 builder.Services.AddScoped<IOutboxRepository, UnimplementedOutboxRepository>();
 builder.Services.AddCors(options =>
 {
@@ -48,3 +64,5 @@ app.Use(async (context, next) =>
 
 app.MapRegistrationApi();
 app.Run();
+
+public partial class Program { }
