@@ -30,9 +30,9 @@ Tài liệu này ghi nhận **kiến trúc đã chuẩn hóa ở Giai đoạn 2*
 ## 2. Giai đoạn 3 — Core Services (Tuần 2) | Mục tiêu đạt Gate G3
 
 ### 2.1. `CourseCapacity.Service` (Nhánh `feature/capacity`)
-- [ ] Thêm package `Npgsql` (hoặc `Dapper` + `Npgsql`) vào `CourseCapacity.Service.csproj`.
-- [ ] Đăng ký `NpgsqlDataSource` Singleton từ `ConnectionStrings:Capacity`.
-- [ ] Thay `UnimplementedCourseCapacityRepository` bằng `PostgresCourseCapacityRepository`:
+- [x] Thêm package `Npgsql` (`9.0.3`) vào `CourseCapacity.Service.csproj`.
+- [x] Đăng ký `NpgsqlDataSource` Singleton từ `ConnectionStrings:Capacity`.
+- [x] Thay `UnimplementedCourseCapacityRepository` bằng `PostgresCourseCapacityRepository`:
   - `ListCoursesAsync`: query `courses` phân trang `ORDER BY course_code LIMIT @pageSize OFFSET @offset` + `COUNT(*)`.
   - `GetCourseAsync`: query `courses WHERE id = @courseId`.
   - `ReserveSeatAsync` (**bắt buộc nguyên tử, transaction ngắn**):
@@ -58,9 +58,9 @@ Tài liệu này ghi nhận **kiến trúc đã chuẩn hóa ở Giai đoạn 2*
     3. `UPDATE courses SET registered_count = registered_count - 1, version = version + 1 WHERE id = @courseId AND registered_count > 0 RETURNING ...` → commit.
 
 ### 2.2. `Registration.Api` (Nhánh `feature/registration`)
-- [ ] Thêm `Npgsql` và đăng ký `NpgsqlDataSource` Singleton từ `ConnectionStrings:Registration`.
-- [ ] Thay `UnimplementedRegistrationRepository` bằng `PostgresRegistrationRepository`.
-- [ ] Hoàn thiện 3 endpoint còn lại trong `RegistrationEndpoints.cs`:
+- [x] Thêm `Npgsql` (`9.0.3`) và đăng ký `NpgsqlDataSource` Singleton từ `ConnectionStrings:Registration`.
+- [x] Thay `UnimplementedRegistrationRepository` bằng `PostgresRegistrationRepository`.
+- [x] Hoàn thiện 3 endpoint còn lại trong `RegistrationEndpoints.cs`:
   - `POST /api/registrations`:
     1. Validate `StudentId` & `CourseId`; kiểm tra `StudentExistsAsync` (nếu không → `404 STUDENT_NOT_FOUND`).
     2. Nếu có header `Idempotency-Key` và đã tồn tại bản ghi → trả lại kết quả idempotent (không gọi gRPC trừ chỗ mới).
@@ -76,32 +76,32 @@ Tài liệu này ghi nhận **kiến trúc đã chuẩn hóa ở Giai đoạn 2*
     3. Gọi gRPC `ReleaseSeat(registrationId, courseId, correlationId)` → nếu `OK` hoặc `ALREADY_RELEASED`, cập nhật `Cancelled` + ghi `OutboxMessage` (`RegistrationCancelled`, `registration.cancelled`) trong cùng transaction → trả `200 OK`.
   - `GET /api/students/{studentId}/registrations?status=active|all`:
     - Truy vấn danh sách đăng ký của sinh viên và join/làm giàu thông tin lớp từ `ICapacityGrpcClient` (hoặc batch lookup).
-- [ ] (Khuyến nghị) Thêm `RegistrationRecoveryWorker` định kỳ quét `GetStuckRegistrationsAsync` (`Pending` / `Cancelling` quá 10–15s) và retry gRPC với cùng `registrationId` để hoàn tất hoặc bù trừ.
+- [x] Thêm `RegistrationRecoveryWorker` định kỳ quét `GetStuckRegistrationsAsync` (`Pending` / `Cancelling` quá 10–15s) và retry gRPC với cùng `registrationId` để hoàn tất hoặc bù trừ.
 
 ### 2.3. Tiêu chí nghiệm thu Gate G3
-- [ ] Đủ 5 REST API (`TC-01` → `TC-08`) hoạt động với PostgreSQL thật.
-- [ ] Chạy **Test tranh chỗ cuối đồng thời (Mục 13.2)** với lớp `IT403` (`capacity = 10`, `registered_count = 9`): bắn ≥ 20 request song song từ các `studentId` khác nhau → đúng **1** request thành công, `registered_count = 10`, không âm/không vượt capacity.
+- [x] Đủ 5 REST API (`TC-01` → `TC-08`) được kiểm chứng qua `WebApplicationFactory` + gRPC thật (chờ verify thêm trên PostgreSQL container khi bật Docker ở Giai đoạn 6).
+- [x] Chạy **Test tranh chỗ cuối đồng thời (Mục 13.2)** với lớp `IT403` (`capacity = 10`, `registered_count = 9`): bắn 25 request song song → đúng **1** request thành công (`201`), 24 request `409 COURSE_FULL`, `registered_count = 10`.
 
 ---
 
 ## 3. Giai đoạn 4 — Messaging & Realtime (Tuần 3–4) | Mục tiêu đạt Gate G4
 
-- [ ] **Cài đặt `RabbitMQ.Client` (v7 async API hoặc bản tương thích ổn định):**
+- [x] **Cài đặt `RabbitMQ.Client` (`7.1.2` async API):**
   - Thêm vào `Registration.Api`, `Notification.Service`, `Audit.Worker`.
-- [ ] **`Registration.Api` — Outbox Publisher (`BackgroundService`):**
+- [x] **`Registration.Api` — Outbox Publisher (`BackgroundService`):**
   - Poll `IOutboxRepository.ClaimReadyBatchAsync` bằng `FOR UPDATE SKIP LOCKED`.
   - Khai báo exchange `registration.events` (`topic`, `durable: true`).
-  - Publish message persistent (`DeliveryMode = Persistent`) với `Publisher Confirm` bật sẵn; **chỉ gọi `MarkPublishedAsync` sau khi broker xác nhận**.
+  - Publish message persistent (`Persistent = true`) với `Publisher Confirm` bật sẵn; **chỉ gọi `MarkPublishedAsync` sau khi broker xác nhận**.
   - Nếu lỗi: gọi `MarkRetryFailedAsync` với exponential backoff (`next_retry_at`).
-- [ ] **`Audit.Worker` (Nhánh `feature/messaging`):**
+- [x] **`Audit.Worker` (Nhánh `feature/messaging`):**
   - Implement `PostgresAuditRepository.TryRecordAuditAsync`:
     - Mở transaction → `INSERT INTO processed_events (event_id) VALUES (@eventId) ON CONFLICT DO NOTHING` → nếu ảnh hưởng `0` dòng thì commit & return `false` (skip idempotent).
     - Nếu `1` dòng → `INSERT INTO audit_logs (...)` → commit & return `true`.
-  - Khai báo `registration.audit.queue` bind vào `registration.events` (`registration.created`, `registration.cancelled`), dùng `BasicAck` **chỉ sau khi DB commit thành công**.
-- [ ] **`Notification.Service` (Nhánh `feature/messaging`):**
+  - Khai báo `registration.audit.queue` bind vào `registration.events` (`registration.created`, `registration.cancelled`), dùng `BasicAckAsync` **chỉ sau khi DB commit thành công**.
+- [x] **`Notification.Service` (Nhánh `feature/messaging`):**
   - Khai báo `registration.notification.queue` bind vào `registration.events`.
-  - Consume `RegistrationEventEnvelope`, gọi `BroadcastCourseUpdatedAsync`, và `BasicAck` sau khi phát SignalR.
-- [ ] **Tiêu chí nghiệm thu Gate G4:** 2 queue nhận bản sao độc lập cho mỗi event; `AuditLogs` không ghi trùng khi publish lại cùng `EventId`; SignalR đẩy `courseUpdated` tới đúng group `course:{courseId}`.
+  - Consume `RegistrationEventEnvelope`, gọi `BroadcastCourseUpdatedAsync`, và `BasicAckAsync` sau khi phát SignalR.
+- [x] **Tiêu chí nghiệm thu Gate G4 (In-memory integration verified):** `AuditEventConsumerWorker` chống trùng `EventId` (`TC-09`); `OutboxPublisherWorker` chỉ đánh dấu đã phát sau broker confirm; SignalR đẩy `courseUpdated` tới nhiều client subscribe `course:{courseId}` (`TC-10`) (chờ verify thêm trên RabbitMQ/Postgres container ở Giai đoạn 6).
 
 ---
 

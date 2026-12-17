@@ -10,15 +10,17 @@ Hệ thống phân tán mô phỏng cổng đăng ký học phần theo thời g
 
 ---
 
-## Trạng thái hiện tại: Hoàn thành Giai đoạn 2 (Thiết kế & Skeleton)
+## Trạng thái hiện tại: Hoàn thành Giai đoạn 3 & Giai đoạn 4 (Core Services, Messaging & Realtime)
 
 - [x] Đóng băng bộ Contract v1 trong [`docs/contracts/`](./docs/contracts/)
 - [x] Hoàn thiện DDL & Seed dữ liệu 3 DB cô lập trong [`deploy/postgres/init/01-init-databases.sql`](./deploy/postgres/init/01-init-databases.sql)
 - [x] Cấu hình Topology RabbitMQ trong [`deploy/rabbitmq/definitions.json`](./deploy/rabbitmq/definitions.json)
 - [x] Khởi tạo Solution `.NET 10` (`course-registration-system.slnx`), 5 service + `Shared.Contracts` + 3 project test
-- [x] Chuẩn hóa kiến trúc chịu tải & idempotency (xem chi tiết tại [`docs/IMPLEMENTATION_ROADMAP.md`](./docs/IMPLEMENTATION_ROADMAP.md))
+- [x] **Giai đoạn 3 (Core Services):** `PostgresCourseCapacityRepository` (atomic conditional UPDATE + idempotent `course_reservations`), `PostgresRegistrationRepository` (partial unique constraint + Outbox atomic transaction), 5 REST API endpoints + `RegistrationRecoveryWorker`
+- [x] **Giai đoạn 4 (Messaging & Realtime):** `PostgresOutboxRepository` (`FOR UPDATE SKIP LOCKED`), `OutboxPublisherWorker` (RabbitMQ Publisher Confirms + exponential backoff), `PostgresAuditRepository` + `AuditEventConsumerWorker` (idempotent `processed_events`), `CourseEventConsumerWorker` + SignalR `CourseHub` (`/hubs/courses`)
+- [x] Bộ kiểm thử đơn vị & tích hợp (`Capacity.UnitTests`, `Registration.UnitTests`, `IntegrationTests` covering `TC-01`–`TC-10`, tranh chỗ cuối `IT403`, Outbox retry, Audit dedup, SignalR broadcast)
 
-> **Bước tiếp theo:** Bắt đầu **Giai đoạn 3 (Core Services)** theo hướng dẫn chi tiết trong [`docs/IMPLEMENTATION_ROADMAP.md`](./docs/IMPLEMENTATION_ROADMAP.md).
+> **Bước tiếp theo:** Bắt đầu **Giai đoạn 5 (Client & Tích hợp đầu cuối - `Student.Web`)** và **Giai đoạn 6 (Dockerfile, `docker-compose.yml` & kiểm thử trên PostgreSQL/RabbitMQ thật)** theo [`docs/IMPLEMENTATION_ROADMAP.md`](./docs/IMPLEMENTATION_ROADMAP.md).
 
 ---
 

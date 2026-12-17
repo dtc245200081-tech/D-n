@@ -62,5 +62,3 @@ app.MapGet("/health/ready", async (IServiceProvider sp, IConfiguration config, C
 });
 
 app.Run();
-
-public partial class Program { }
