@@ -58,6 +58,12 @@ public interface IRegistrationRepository
     Task MarkCancelledWithOutboxAsync(Guid registrationId, OutboxMessage outbox, DateTimeOffset now, CancellationToken ct);
 }
 
+public sealed class DuplicateActiveRegistrationException(Guid studentId, Guid courseId, Exception inner)
+    : Exception($"Student '{studentId:D}' already has an active or pending registration for course '{courseId:D}'.", inner);
+
+public sealed class DuplicateIdempotencyKeyException(Guid studentId, string idempotencyKey, Exception inner)
+    : Exception($"Idempotency-Key '{idempotencyKey}' already exists for student '{studentId:D}'.", inner);
+
 public interface IOutboxRepository
 {
     /// <summary>

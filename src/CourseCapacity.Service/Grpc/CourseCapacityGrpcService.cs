@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CourseCapacity.Contracts;
 using CourseCapacity.Service.Persistence;
 using Grpc.Core;
@@ -43,11 +44,15 @@ public sealed class CourseCapacityGrpcService(
         }
 
         var correlationId = context.RequestHeaders.GetValue(CorrelationConstants.GrpcMetadataKey) ?? "missing";
-        logger.LogInformation(
-            "gRPC ReserveSeat requested. CorrelationId={CorrelationId} RegistrationId={RegistrationId} CourseId={CourseId}",
-            correlationId, registrationId, courseId);
+        var sw = Stopwatch.StartNew();
+        var response = await repository.ReserveSeatAsync(registrationId, courseId, context.CancellationToken);
+        sw.Stop();
 
-        return await repository.ReserveSeatAsync(registrationId, courseId, context.CancellationToken);
+        logger.LogInformation(
+            "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} RegistrationId={RegistrationId} CourseId={CourseId} Result={Result} RemainingSeats={RemainingSeats} CapacityVersion={CapacityVersion} DurationMs={DurationMs}",
+            "CourseCapacity.Service", "ReserveSeat", correlationId, registrationId, courseId, response.ResultCode, response.RemainingSeats, response.CapacityVersion, sw.ElapsedMilliseconds);
+
+        return response;
     }
 
     public override async Task<SeatOperationResponse> ReleaseSeat(ReleaseSeatRequest request, ServerCallContext context)
@@ -59,11 +64,15 @@ public sealed class CourseCapacityGrpcService(
         }
 
         var correlationId = context.RequestHeaders.GetValue(CorrelationConstants.GrpcMetadataKey) ?? "missing";
-        logger.LogInformation(
-            "gRPC ReleaseSeat requested. CorrelationId={CorrelationId} RegistrationId={RegistrationId} CourseId={CourseId}",
-            correlationId, registrationId, courseId);
+        var sw = Stopwatch.StartNew();
+        var response = await repository.ReleaseSeatAsync(registrationId, courseId, context.CancellationToken);
+        sw.Stop();
 
-        return await repository.ReleaseSeatAsync(registrationId, courseId, context.CancellationToken);
+        logger.LogInformation(
+            "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} RegistrationId={RegistrationId} CourseId={CourseId} Result={Result} RemainingSeats={RemainingSeats} CapacityVersion={CapacityVersion} DurationMs={DurationMs}",
+            "CourseCapacity.Service", "ReleaseSeat", correlationId, registrationId, courseId, response.ResultCode, response.RemainingSeats, response.CapacityVersion, sw.ElapsedMilliseconds);
+
+        return response;
     }
 
     private static Course MapCourse(Domain.Course c) => new()
