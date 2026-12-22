@@ -25,20 +25,22 @@ builder.Services.AddGrpcClient<CourseCapacity.Contracts.CourseCapacity.CourseCap
 
 builder.Services.AddScoped<ICapacityGrpcClient, CapacityGrpcClient>();
 builder.Services.AddScoped<IRegistrationSagaService, RegistrationSagaService>();
+builder.Services.AddSingleton<IRabbitMqEventPublisher, RabbitMqEventPublisher>();
 
 var regConn = builder.Configuration.GetConnectionString("Registration");
 if (!string.IsNullOrWhiteSpace(regConn))
 {
     builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(regConn));
     builder.Services.AddScoped<IRegistrationRepository, PostgresRegistrationRepository>();
+    builder.Services.AddScoped<IOutboxRepository, PostgresOutboxRepository>();
     builder.Services.AddHostedService<RegistrationRecoveryWorker>();
+    builder.Services.AddHostedService<OutboxPublisherWorker>();
 }
 else
 {
     builder.Services.AddScoped<IRegistrationRepository, UnimplementedRegistrationRepository>();
+    builder.Services.AddScoped<IOutboxRepository, UnimplementedOutboxRepository>();
 }
-
-builder.Services.AddScoped<IOutboxRepository, UnimplementedOutboxRepository>();
 builder.Services.AddCors(options =>
 {
     options.AddDefaultPolicy(policy => policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod());
@@ -64,5 +66,3 @@ app.Use(async (context, next) =>
 
 app.MapRegistrationApi();
 app.Run();
-
-public partial class Program { }

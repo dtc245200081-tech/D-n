@@ -1,22 +1,51 @@
 using Audit.Worker.Consumers;
 using Audit.Worker.Persistence;
+using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.Configure<RabbitMqOptions>(
     builder.Configuration.GetSection(RabbitMqOptions.SectionName));
-builder.Services.AddScoped<IAuditRepository, UnimplementedAuditRepository>();
-builder.Services.AddHostedService<AuditEventConsumerWorker>();
+
+var auditConn = builder.Configuration.GetConnectionString("Audit");
+if (!string.IsNullOrWhiteSpace(auditConn))
+{
+    builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(auditConn));
+    builder.Services.AddScoped<IAuditRepository, PostgresAuditRepository>();
+    builder.Services.AddHostedService<AuditEventConsumerWorker>();
+}
+else
+{
+    builder.Services.AddScoped<IAuditRepository, UnimplementedAuditRepository>();
+}
 
 var app = builder.Build();
 
 app.MapGet("/health/live", () => Results.Ok(new { status = "live", service = "Audit.Worker" }));
-app.MapGet("/health/ready", (IConfiguration config) =>
+app.MapGet("/health/ready", async (IServiceProvider sp, IConfiguration config, CancellationToken ct) =>
 {
-    var hasConn = !string.IsNullOrWhiteSpace(config.GetConnectionString("Audit"));
-    return hasConn
-        ? Results.Ok(new { status = "ready", service = "Audit.Worker" })
-        : Results.Problem("ConnectionStrings:Audit is not configured.", statusCode: StatusCodes.Status503ServiceUnavailable);
+    var connStr = config.GetConnectionString("Audit");
+    if (string.IsNullOrWhiteSpace(connStr))
+    {
+        return Results.Problem("ConnectionStrings:Audit is not configured.", statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    var dataSource = sp.GetService<NpgsqlDataSource>();
+    if (dataSource is not null)
+    {
+        try
+        {
+            await using var conn = await dataSource.OpenConnectionAsync(ct);
+            await using var cmd = new NpgsqlCommand("SELECT 1;", conn);
+            await cmd.ExecuteScalarAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            return Results.Problem($"Audit DB readiness check failed: {ex.Message}", statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    return Results.Ok(new { status = "ready", service = "Audit.Worker" });
 });
 
 app.Run();
