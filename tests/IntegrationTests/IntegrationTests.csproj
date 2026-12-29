@@ -24,6 +24,7 @@
     <ProjectReference Include="..\..\src\Registration.Api\Registration.Api.csproj" />
     <ProjectReference Include="..\..\src\Notification.Service\Notification.Service.csproj" />
     <ProjectReference Include="..\..\src\Audit.Worker\Audit.Worker.csproj" />
+    <ProjectReference Include="..\..\src\Student.Web\Student.Web.csproj" />
   </ItemGroup>
 
 </Project>
