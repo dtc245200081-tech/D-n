@@ -1,0 +1,15 @@
+**/.git
+**/.vs
+**/.vscode
+**/bin
+**/obj
+**/TestResults
+.env
+.env.*
+!.env.example
+*.user
+*.suo
+*.pfx
+*.key
+tests/
+docs/

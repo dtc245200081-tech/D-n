@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CourseCapacity.Contracts;
 using Grpc.Core;
 using Microsoft.AspNetCore.SignalR;
@@ -17,6 +18,7 @@ public sealed class CourseHub(
             throw new HubException("Invalid courseId UUID format.");
         }
 
+        var sw = Stopwatch.StartNew();
         var headers = new Metadata
         {
             { CorrelationConstants.GrpcMetadataKey, Context.ConnectionId }
@@ -34,21 +36,30 @@ public sealed class CourseHub(
         }
         catch (RpcException ex)
         {
-            logger.LogWarning(ex, "Failed to verify course {CourseId} via gRPC during SubscribeCourse.", parsedCourseId);
+            sw.Stop();
+            logger.LogWarning(
+                ex,
+                "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} CourseId={CourseId} ErrorCode={ErrorCode} DurationMs={DurationMs}",
+                "Notification.Service", "SubscribeCourse", Context.ConnectionId, parsedCourseId, "CAPACITY_SERVICE_UNAVAILABLE", sw.ElapsedMilliseconds);
             throw new HubException("Course capacity service is temporarily unavailable.");
         }
 
         if (response.Course is null)
         {
+            sw.Stop();
+            logger.LogWarning(
+                "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} CourseId={CourseId} ErrorCode={ErrorCode} DurationMs={DurationMs}",
+                "Notification.Service", "SubscribeCourse", Context.ConnectionId, parsedCourseId, "COURSE_NOT_FOUND", sw.ElapsedMilliseconds);
             throw new HubException($"Course '{parsedCourseId:D}' does not exist.");
         }
 
         var groupName = SignalRContract.CourseGroup(parsedCourseId);
         await Groups.AddToGroupAsync(Context.ConnectionId, groupName, Context.ConnectionAborted);
+        sw.Stop();
 
         logger.LogInformation(
-            "Connection {ConnectionId} subscribed to group {GroupName}.",
-            Context.ConnectionId, groupName);
+            "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} CourseId={CourseId} Result={Result} DurationMs={DurationMs}",
+            "Notification.Service", "SubscribeCourse", Context.ConnectionId, parsedCourseId, "Subscribed", sw.ElapsedMilliseconds);
     }
 
     public async Task UnsubscribeCourse(string courseId)
@@ -62,7 +73,7 @@ public sealed class CourseHub(
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, groupName, Context.ConnectionAborted);
 
         logger.LogInformation(
-            "Connection {ConnectionId} unsubscribed from group {GroupName}.",
-            Context.ConnectionId, groupName);
+            "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} CourseId={CourseId} Result={Result} DurationMs={DurationMs}",
+            "Notification.Service", "UnsubscribeCourse", Context.ConnectionId, parsedCourseId, "Unsubscribed", 0);
     }
 }

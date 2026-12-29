@@ -85,7 +85,10 @@ public sealed class AuditEventConsumerWorker(
                     }
                     catch (JsonException ex)
                     {
-                        logger.LogError(ex, "Invalid JSON payload received on {QueueName}; discarding message.", opts.QueueName);
+                        logger.LogError(
+                            ex,
+                            "Service={ServiceName} Operation={Operation} ErrorCode={ErrorCode} QueueName={QueueName}",
+                            "Audit.Worker", "ConsumeEvent", "INVALID_JSON", opts.QueueName);
                         await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: false, cancellationToken: stoppingToken);
                     }
                     catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -94,7 +97,10 @@ public sealed class AuditEventConsumerWorker(
                     }
                     catch (Exception ex)
                     {
-                        logger.LogWarning(ex, "Failed to persist audit event from {QueueName}; requeueing.", opts.QueueName);
+                        logger.LogWarning(
+                            ex,
+                            "Service={ServiceName} Operation={Operation} ErrorCode={ErrorCode} QueueName={QueueName}",
+                            "Audit.Worker", "ConsumeEvent", "PERSIST_RETRY", opts.QueueName);
                         try
                         {
                             await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: true, cancellationToken: stoppingToken);

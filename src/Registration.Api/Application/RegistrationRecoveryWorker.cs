@@ -85,8 +85,8 @@ public sealed class RegistrationRecoveryWorker(
             {
                 logger.LogWarning(
                     ex,
-                    "Recovery gRPC call failed for RegistrationId={RegistrationId} Status={Status}; leaving for next pass.",
-                    reg.Id, reg.Status);
+                    "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} RegistrationId={RegistrationId} CourseId={CourseId} ErrorCode={ErrorCode} Status={Status}",
+                    "Registration.Api", "RecoverRegistration", correlationId, reg.Id, reg.CourseId, "CAPACITY_SERVICE_UNAVAILABLE", reg.Status);
             }
         }
 

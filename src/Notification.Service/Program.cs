@@ -1,6 +1,13 @@
 using Notification.Service.Consumers;
 using Notification.Service.Hubs;
+using Shared.Contracts.Observability;
 using Shared.Contracts.Realtime;
+
+if (await HealthCheckCli.TryExecuteAsync(args) is { } healthExitCode)
+{
+    Environment.ExitCode = healthExitCode;
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 

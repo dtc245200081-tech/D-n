@@ -1,6 +1,13 @@
 using Audit.Worker.Consumers;
 using Audit.Worker.Persistence;
 using Npgsql;
+using Shared.Contracts.Observability;
+
+if (await HealthCheckCli.TryExecuteAsync(args) is { } healthExitCode)
+{
+    Environment.ExitCode = healthExitCode;
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -41,7 +48,8 @@ app.MapGet("/health/ready", async (IServiceProvider sp, IConfiguration config, C
         }
         catch (Exception ex)
         {
-            return Results.Problem($"Audit DB readiness check failed: {ex.Message}", statusCode: StatusCodes.Status503ServiceUnavailable);
+            app.Logger.LogError(ex, "Service={ServiceName} Operation={Operation} ErrorCode={ErrorCode}", "Audit.Worker", "HealthReady", "DB_UNAVAILABLE");
+            return Results.Problem($"Audit DB readiness check failed ({ex.GetType().Name}).", statusCode: StatusCodes.Status503ServiceUnavailable);
         }
     }
 
