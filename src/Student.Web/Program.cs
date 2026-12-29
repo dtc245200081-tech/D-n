@@ -14,3 +14,8 @@ app.MapGet("/config.json", (IConfiguration config) => Results.Ok(new
 app.MapGet("/health/live", () => Results.Ok(new { status = "live", service = "Student.Web" }));
 
 app.Run();
+
+namespace Student.Web
+{
+    public sealed class StudentWebMarker;
+}
