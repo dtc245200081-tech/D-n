@@ -98,7 +98,7 @@ Tài liệu này ghi nhận **kiến trúc đã chuẩn hóa ở Giai đoạn 2*
 
 ## 4. Giai đoạn 5 — Client & Tích hợp đầu cuối (Tuần 4) | Gate G5
 
-- [x] **`Student.Web` (Nhánh `feature/student-web` — đang giữ ở working tree chưa commit theo yêu cầu):**
+- [x] **`Student.Web` (Nhánh `feature/student-web` — đã commit & merge `develop`):**
   - Đóng gói `@microsoft/signalr` (`10.0.0`) cục bộ tại `src/Student.Web/wwwroot/lib/signalr/signalr.min.js`.
   - Nạp runtime config từ `/config.json` (`registrationApiUrl`, `signalRHubUrl`).
   - Hiển thị 3 khu vực trong `index.html` + `styles.css`: Chọn sinh viên seed (`SV001`–`SV003` hoặc UUID tùy chọn), Danh sách lớp học phần (bộ lọc tìm kiếm + nút Đăng ký), Học phần của tôi (tab `Đang hiệu lực` / `Tất cả` + nút Hủy), kèm KPI cards và Nhật ký đồng bộ Realtime & Correlation ID.
@@ -114,22 +114,23 @@ Tài liệu này ghi nhận **kiến trúc đã chuẩn hóa ở Giai đoạn 2*
 
 ## 5. Giai đoạn 6 — Hardening, Docker & Nghiệm thu (Tuần 5) | Gate G6
 
-- [ ] **Hoàn thiện Git nhánh Stage 5 & Docker hóa toàn hệ thống:**
-  - Commit & merge `feature/student-web` vào `develop` khi người dùng xác nhận.
-  - Viết `Dockerfile` multi-stage riêng cho 5 project trong `src/` (`Registration.Api`, `CourseCapacity.Service`, `Notification.Service`, `Audit.Worker`, `Student.Web`).
-  - Hoàn thiện `docker-compose.yml` ở root với network `backend`, `healthcheck` cho `postgres`, `rabbitmq`, và từng service `.NET`, pin image tag cụ thể (không dùng `latest`), khớp 100% biến môi trường với `.env.example`.
-- [ ] **Structured Logging & Quan sát (Mục 12):**
-  - Rà soát log thống nhất ở cả 4 backend service (`Timestamp`, `Level`, `ServiceName`, `CorrelationId`, `RegistrationId`/`CourseId`, `Operation`, `Result`/`ErrorCode`, `DurationMs`); đảm bảo không log secret/connection string.
-- [ ] **Kiểm thử tải & lỗi phân tán trên Docker thật (Mục 13.2 & 13.3):**
-  1. Test tranh chỗ cuối `IT403` (`capacity = 10`, `registered_count = 9`) bằng script bắn ≥ 20 request đồng thời trực tiếp vào container stack.
-  2. Stop `course-capacity-service` khi gọi đăng ký → verify trả `503` / giữ `Pending` và recovery hoàn tất khi bật lại.
-  3. Stop `rabbitmq` → verify `outbox_messages` giữ và publish lại khi broker lên.
-  4. Stop `notification-service` → verify queue giữ và đẩy khi restart.
-  5. Stop `audit-worker` → verify queue giữ và ghi log vào `audit_db` khi restart.
-  6. Ngắt kết nối SignalR → verify reconnect tải lại snapshot REST.
-  7. Publish trùng event cùng `EventId` → verify Audit không ghi đúp & UI không lùi `capacityVersion`.
+- [x] **Hoàn thiện Git nhánh Stage 5 & Docker hóa toàn hệ thống:**
+  - Commit & merge `feature/student-web` vào `develop` (`f172de9`, `2932b95`).
+  - Viết `Dockerfile` multi-stage riêng cho 5 project trong `src/` (`Registration.Api`, `CourseCapacity.Service`, `Notification.Service`, `Audit.Worker`, `Student.Web`) cùng `.dockerignore`.
+  - Hoàn thiện `docker-compose.yml` ở root với network `backend`, `healthcheck` cho `postgres`, `rabbitmq`, và từng service `.NET` (qua `HealthCheckCli --healthcheck`), pin image tag cụ thể (không dùng `latest`), khớp 100% biến môi trường với `.env.example` (validate cú pháp qua `docker compose config -q`).
+- [x] **Structured Logging & Quan sát (Mục 12):**
+  - Cấu hình `Logging:Console` chuẩn UTC ISO `Timestamp` + `Level` trong `appsettings.json` của 4 backend service; rà soát log thống nhất (`Service`, `Operation`, `CorrelationId`, `RegistrationId`/`CourseId`, `Result`/`ErrorCode`, `DurationMs`) tại `RegistrationEndpoints.cs`, `RegistrationSagaService.cs`, `RegistrationRecoveryWorker.cs`, `OutboxPublisherWorker.cs`, `CourseCapacityGrpcService.cs`, `CourseHub.cs`, `CourseEventConsumerWorker.cs`, `AuditEventConsumerWorker.cs`; không log secret/connection string.
+- [x] **Script & Test tự động Giai đoạn 6:**
+  - Bổ sung `tests/IntegrationTests/Stage6HardeningTests.cs` (`4` tests) và script `scripts/verify-stage6.ps1` cho kiểm thử tranh chỗ cuối `IT403` và kịch bản lỗi phân tán trên Docker stack.
+- [ ] **Kiểm thử tải & lỗi phân tán trên Docker thật (Mục 13.2 & 13.3 — chờ chạy khi bật Docker Desktop):**
+  1. Bật Docker Desktop, tạo `.env` từ `.env.example`, chạy `docker compose up --build -d` và `.\scripts\verify-stage6.ps1`.
+  2. Stop `rabbitmq` → verify `outbox_messages` giữ và publish lại khi broker lên.
+  3. Stop `notification-service` → verify queue giữ và đẩy khi restart.
+  4. Stop `audit-worker` → verify queue giữ và ghi log vào `audit_db` khi restart.
+  5. Ngắt kết nối SignalR + mở 2 tab trình duyệt thật → verify reconnect tải lại snapshot REST & cập nhật không cần reload.
+  6. Publish trùng event cùng `EventId` → verify Audit không ghi đúp & UI không lùi `capacityVersion`.
 - [ ] **Nghiệm thu cuối (Gate G6):**
-  - Tạo `.env` từ `.env.example`, chạy `docker compose up --build -d` trên máy sạch, hoàn tất 100% Checklist nghiệm thu (Mục 13.4) + Checklist demo (Phụ lục B), cập nhật báo cáo & merge `develop` → `main`.
+  - Hoàn tất kiểm thử container thật trên Docker Desktop theo Checklist demo (Phụ lục B) & merge `develop` → `main`.
 
 ---
 
@@ -144,7 +145,7 @@ Tài liệu này ghi nhận **kiến trúc đã chuẩn hóa ở Giai đoạn 2*
 | **G3** | Test tranh chỗ cuối không vượt capacity; luồng đăng ký/hủy chạy thông | Đạt (TestHost/InMemory) — Chờ verify thêm trên Postgres container ở Stage 6 |
 | **G4** | RabbitMQ có 2 queue subscriber; event xử lý & audit được lưu | Đạt (Unit/Integration test) — Chờ verify thêm trên RabbitMQ container ở Stage 6 |
 | **G5** | Client giao diện đầy đủ + SignalR monotonic version + reconnect sync | Đạt (Static/Contract/JS test) — Chờ test 2 tab trình duyệt trên Docker ở Stage 6 |
-| **G6** | Clone repo, tạo `.env` từ `.env.example`, chạy `docker compose up --build -d` | Chưa làm (Giai đoạn 6) |
+| **G6** | Clone repo, tạo `.env` từ `.env.example`, chạy `docker compose up --build -d` | Đã xong Dockerfile/Compose/Logging & test cấu trúc — Chờ chạy đối chứng trên Docker Desktop |
 
 ### 6.2. Checklist Nghiệm thu Đề tài (Mục 13.4)
 
@@ -155,6 +156,6 @@ Tài liệu này ghi nhận **kiến trúc đã chuẩn hóa ở Giai đoạn 2*
 - [x] `Notification.Service` và `Audit.Worker` có queue riêng (`registration.notification.queue`, `registration.audit.queue`) và đều xử lý sự kiện.
 - [x] SignalR cập nhật số chỗ qua `/hubs/courses` & `Student.Web` không cần tải lại trang.
 - [x] Có dữ liệu seed sinh viên, lớp, sức chứa, số lượng đăng ký và trạng thái đăng ký (`01-init-databases.sql`).
-- [ ] Mỗi service `.NET` có `Dockerfile`; toàn hệ thống chạy bằng `docker-compose.yml` *(Giai đoạn 6)*.
+- [x] Mỗi service `.NET` có `Dockerfile`; toàn hệ thống chạy bằng `docker-compose.yml` *(đã tạo 5 `Dockerfile` + `docker-compose.yml`, chờ chạy `docker compose up` trên Docker Desktop)*.
 - [x] Biến môi trường tách khỏi source (`.env.example` / `appsettings.json`); log theo dõi được `CorrelationId` và luồng xử lý.
-- [ ] GitHub có source đầy đủ, file cấu hình, hướng dẫn README và lịch sử commit *(sau khi commit Stage 5 & hoàn thành Stage 6)*.
+- [ ] GitHub có source đầy đủ, file cấu hình, hướng dẫn README và lịch sử commit *(đã commit Stage 5 & 6 trên nhánh local `develop`; chờ push `origin` và merge `main` sau khi chạy verify Docker thật)*.

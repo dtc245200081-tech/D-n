@@ -1,0 +1,204 @@
+networks:
+  backend:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  rabbitmq_data:
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:17.2-alpine}
+    container_name: crs-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_postgres_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  rabbitmq:
+    image: ${RABBITMQ_IMAGE:-rabbitmq:4.0.5-management-alpine}
+    container_name: crs-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-app_mq_user}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-change_me_mq_password}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-/}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: -rabbitmq_management load_definitions "/etc/rabbitmq/definitions.json"
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "15672:15672"
+    volumes:
+      - ./deploy/rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    restart: unless-stopped
+
+  course-capacity-service:
+    build:
+      context: .
+      dockerfile: src/CourseCapacity.Service/Dockerfile
+    container_name: crs-capacity-service
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      GRPC_PORT: 8081
+      HTTP_PORT: 8083
+      ConnectionStrings__Capacity: ${CAPACITY_DB:-Host=postgres;Port=5432;Database=capacity_db;Username=capacity_svc;Password=change_me_cap_password}
+    ports:
+      - "${CAPACITY_GRPC_PORT:-8081}:8081"
+      - "${CAPACITY_HEALTH_PORT:-8083}:8083"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "dotnet", "CourseCapacity.Service.dll", "--healthcheck", "http://127.0.0.1:8083/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  registration-api:
+    build:
+      context: .
+      dockerfile: src/Registration.Api/Dockerfile
+    container_name: crs-registration-api
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Registration: ${REGISTRATION_DB:-Host=postgres;Port=5432;Database=registration_db;Username=registration_svc;Password=change_me_reg_password}
+      Services__CapacityGrpc: ${CAPACITY_GRPC_URL:-http://course-capacity-service:8081}
+      RabbitMQ__Host: ${RABBITMQ_HOST:-rabbitmq}
+      RabbitMQ__Port: ${RABBITMQ_PORT:-5672}
+      RabbitMQ__User: ${RABBITMQ_USER:-app_mq_user}
+      RabbitMQ__Password: ${RABBITMQ_PASSWORD:-change_me_mq_password}
+      RabbitMQ__VirtualHost: ${RABBITMQ_VHOST:-/}
+    ports:
+      - "${REGISTRATION_HTTP_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      course-capacity-service:
+        condition: service_healthy
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "dotnet", "Registration.Api.dll", "--healthcheck", "http://127.0.0.1:8080/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: src/Notification.Service/Dockerfile
+    container_name: crs-notification-service
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ASPNETCORE_URLS: http://+:8082
+      Services__CapacityGrpc: ${CAPACITY_GRPC_URL:-http://course-capacity-service:8081}
+      RabbitMQ__Host: ${RABBITMQ_HOST:-rabbitmq}
+      RabbitMQ__Port: ${RABBITMQ_PORT:-5672}
+      RabbitMQ__User: ${RABBITMQ_USER:-app_mq_user}
+      RabbitMQ__Password: ${RABBITMQ_PASSWORD:-change_me_mq_password}
+      RabbitMQ__VirtualHost: ${RABBITMQ_VHOST:-/}
+      Cors__AllowedOrigins__0: http://localhost:${STUDENT_WEB_PORT:-8085}
+      Cors__AllowedOrigins__1: http://127.0.0.1:${STUDENT_WEB_PORT:-8085}
+    ports:
+      - "${NOTIFICATION_HTTP_PORT:-8082}:8082"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      course-capacity-service:
+        condition: service_healthy
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "dotnet", "Notification.Service.dll", "--healthcheck", "http://127.0.0.1:8082/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  audit-worker:
+    build:
+      context: .
+      dockerfile: src/Audit.Worker/Dockerfile
+    container_name: crs-audit-worker
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ASPNETCORE_URLS: http://+:8084
+      ConnectionStrings__Audit: ${AUDIT_DB:-Host=postgres;Port=5432;Database=audit_db;Username=audit_svc;Password=change_me_audit_password}
+      RabbitMQ__Host: ${RABBITMQ_HOST:-rabbitmq}
+      RabbitMQ__Port: ${RABBITMQ_PORT:-5672}
+      RabbitMQ__User: ${RABBITMQ_USER:-app_mq_user}
+      RabbitMQ__Password: ${RABBITMQ_PASSWORD:-change_me_mq_password}
+      RabbitMQ__VirtualHost: ${RABBITMQ_VHOST:-/}
+    ports:
+      - "${AUDIT_HEALTH_PORT:-8084}:8084"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "dotnet", "Audit.Worker.dll", "--healthcheck", "http://127.0.0.1:8084/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  student-web:
+    build:
+      context: .
+      dockerfile: src/Student.Web/Dockerfile
+    container_name: crs-student-web
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ASPNETCORE_URLS: http://+:8085
+      Services__RegistrationApiPublicUrl: ${REGISTRATION_API_PUBLIC_URL:-http://localhost:8080}
+      SignalR__PublicUrl: ${SIGNALR_PUBLIC_URL:-http://localhost:8082/hubs/courses}
+    ports:
+      - "${STUDENT_WEB_PORT:-8085}:8085"
+    depends_on:
+      registration-api:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "dotnet", "Student.Web.dll", "--healthcheck", "http://127.0.0.1:8085/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped

@@ -1,3 +1,11 @@
+using Shared.Contracts.Observability;
+
+if (await HealthCheckCli.TryExecuteAsync(args) is { } healthExitCode)
+{
+    Environment.ExitCode = healthExitCode;
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 var app = builder.Build();
 

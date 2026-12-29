@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Grpc.Core;
 using Npgsql;
 using Registration.Api.Application;
@@ -18,20 +19,28 @@ public static class RegistrationEndpoints
             int? pageSize,
             HttpContext http,
             ICapacityGrpcClient capacityClient,
+            ILoggerFactory loggerFactory,
             CancellationToken ct) =>
         {
+            var logger = loggerFactory.CreateLogger("Registration.Api.Endpoints");
             var correlationId = GetCorrelationId(http);
             var safePage = page is null or < 1 ? 1 : page.Value;
             var safePageSize = pageSize is null or < 1 or > 100 ? 20 : pageSize.Value;
+            var sw = Stopwatch.StartNew();
 
             try
             {
                 var result = await capacityClient.ListCoursesAsync(safePage, safePageSize, correlationId, ct);
+                sw.Stop();
+                logger.LogInformation(
+                    "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} Result={Result} DurationMs={DurationMs}",
+                    "Registration.Api", "ListCourses", correlationId, "OK", sw.ElapsedMilliseconds);
                 return Results.Ok(result);
             }
             catch (RpcException ex)
             {
-                return MapGrpcFailure(ex, correlationId);
+                sw.Stop();
+                return MapGrpcFailure(ex, "ListCourses", correlationId, logger, sw.ElapsedMilliseconds);
             }
         });
 
@@ -39,19 +48,33 @@ public static class RegistrationEndpoints
             Guid id,
             HttpContext http,
             ICapacityGrpcClient capacityClient,
+            ILoggerFactory loggerFactory,
             CancellationToken ct) =>
         {
+            var logger = loggerFactory.CreateLogger("Registration.Api.Endpoints");
             var correlationId = GetCorrelationId(http);
+            var sw = Stopwatch.StartNew();
             try
             {
                 var course = await capacityClient.GetCourseAsync(id, correlationId, ct);
-                return course is null
-                    ? CreateProblem(StatusCodes.Status404NotFound, ApiErrorCodes.CourseNotFound, "Course not found.", $"Course '{id:D}' does not exist.", correlationId)
-                    : Results.Ok(course);
+                sw.Stop();
+                if (course is null)
+                {
+                    logger.LogWarning(
+                        "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} CourseId={CourseId} ErrorCode={ErrorCode} DurationMs={DurationMs}",
+                        "Registration.Api", "GetCourse", correlationId, id, ApiErrorCodes.CourseNotFound, sw.ElapsedMilliseconds);
+                    return CreateProblem(StatusCodes.Status404NotFound, ApiErrorCodes.CourseNotFound, "Course not found.", $"Course '{id:D}' does not exist.", correlationId);
+                }
+
+                logger.LogInformation(
+                    "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} CourseId={CourseId} Result={Result} DurationMs={DurationMs}",
+                    "Registration.Api", "GetCourse", correlationId, id, "OK", sw.ElapsedMilliseconds);
+                return Results.Ok(course);
             }
             catch (RpcException ex)
             {
-                return MapGrpcFailure(ex, correlationId);
+                sw.Stop();
+                return MapGrpcFailure(ex, "GetCourse", correlationId, logger, sw.ElapsedMilliseconds, courseId: id);
             }
         });
 
@@ -60,8 +83,9 @@ public static class RegistrationEndpoints
         api.MapGet("/students/{studentId:guid}/registrations", HandleListStudentRegistrationsAsync);
 
         app.MapGet("/health/live", () => Results.Ok(new { status = "live", service = "Registration.Api" }));
-        app.MapGet("/health/ready", async (IServiceProvider sp, IConfiguration config, CancellationToken ct) =>
+        app.MapGet("/health/ready", async (IServiceProvider sp, IConfiguration config, ILoggerFactory loggerFactory, CancellationToken ct) =>
         {
+            var logger = loggerFactory.CreateLogger("Registration.Api.Health");
             var connStr = config.GetConnectionString("Registration");
             if (string.IsNullOrWhiteSpace(connStr))
             {
@@ -79,7 +103,8 @@ public static class RegistrationEndpoints
                 }
                 catch (Exception ex)
                 {
-                    return Results.Problem($"Registration DB readiness check failed: {ex.Message}", statusCode: StatusCodes.Status503ServiceUnavailable);
+                    logger.LogError(ex, "Service={ServiceName} Operation={Operation} ErrorCode={ErrorCode}", "Registration.Api", "HealthReady", "DB_UNAVAILABLE");
+                    return Results.Problem($"Registration DB readiness check failed ({ex.GetType().Name}).", statusCode: StatusCodes.Status503ServiceUnavailable);
                 }
             }
 
@@ -95,12 +120,19 @@ public static class RegistrationEndpoints
         IRegistrationRepository repository,
         IRegistrationSagaService saga,
         ICapacityGrpcClient capacityClient,
+        ILoggerFactory loggerFactory,
         CancellationToken ct)
     {
+        var logger = loggerFactory.CreateLogger("Registration.Api.Endpoints");
         var correlationId = GetCorrelationId(http);
+        var sw = Stopwatch.StartNew();
 
         if (request.StudentId == Guid.Empty || request.CourseId == Guid.Empty)
         {
+            sw.Stop();
+            logger.LogWarning(
+                "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} CourseId={CourseId} ErrorCode={ErrorCode} DurationMs={DurationMs}",
+                "Registration.Api", "CreateRegistration", correlationId, request.CourseId, ApiErrorCodes.ValidationError, sw.ElapsedMilliseconds);
             return CreateProblem(
                 StatusCodes.Status400BadRequest,
                 ApiErrorCodes.ValidationError,
@@ -113,6 +145,10 @@ public static class RegistrationEndpoints
         var idempotencyKey = string.IsNullOrWhiteSpace(rawIdempotencyKey) ? null : rawIdempotencyKey;
         if (idempotencyKey is not null && idempotencyKey.Length > 128)
         {
+            sw.Stop();
+            logger.LogWarning(
+                "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} CourseId={CourseId} ErrorCode={ErrorCode} DurationMs={DurationMs}",
+                "Registration.Api", "CreateRegistration", correlationId, request.CourseId, ApiErrorCodes.ValidationError, sw.ElapsedMilliseconds);
             return CreateProblem(
                 StatusCodes.Status400BadRequest,
                 ApiErrorCodes.ValidationError,
@@ -123,6 +159,10 @@ public static class RegistrationEndpoints
 
         if (!await repository.StudentExistsAsync(request.StudentId, ct))
         {
+            sw.Stop();
+            logger.LogWarning(
+                "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} CourseId={CourseId} ErrorCode={ErrorCode} DurationMs={DurationMs}",
+                "Registration.Api", "CreateRegistration", correlationId, request.CourseId, ApiErrorCodes.StudentNotFound, sw.ElapsedMilliseconds);
             return CreateProblem(
                 StatusCodes.Status404NotFound,
                 ApiErrorCodes.StudentNotFound,
@@ -142,6 +182,8 @@ public static class RegistrationEndpoints
                     correlationId,
                     saga,
                     capacityClient,
+                    logger,
+                    sw,
                     ct);
             }
         }
@@ -169,6 +211,8 @@ public static class RegistrationEndpoints
                     correlationId,
                     saga,
                     capacityClient,
+                    logger,
+                    sw,
                     ct);
             }
 
@@ -176,6 +220,10 @@ public static class RegistrationEndpoints
         }
         catch (DuplicateActiveRegistrationException)
         {
+            sw.Stop();
+            logger.LogWarning(
+                "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} CourseId={CourseId} ErrorCode={ErrorCode} DurationMs={DurationMs}",
+                "Registration.Api", "CreateRegistration", correlationId, request.CourseId, ApiErrorCodes.DuplicateRegistration, sw.ElapsedMilliseconds);
             return CreateProblem(
                 StatusCodes.Status409Conflict,
                 ApiErrorCodes.DuplicateRegistration,
@@ -184,7 +232,7 @@ public static class RegistrationEndpoints
                 correlationId);
         }
 
-        return await ExecuteReserveOutcomeAsync(pending, correlationId, saga, ct);
+        return await ExecuteReserveOutcomeAsync(pending, correlationId, saga, logger, sw, ct);
     }
 
     private static async Task<IResult> ReplayIdempotentRegistrationAsync(
@@ -193,10 +241,16 @@ public static class RegistrationEndpoints
         string correlationId,
         IRegistrationSagaService saga,
         ICapacityGrpcClient capacityClient,
+        ILogger logger,
+        Stopwatch sw,
         CancellationToken ct)
     {
         if (existing.CourseId != requestedCourseId)
         {
+            sw.Stop();
+            logger.LogWarning(
+                "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} RegistrationId={RegistrationId} CourseId={CourseId} ErrorCode={ErrorCode} DurationMs={DurationMs}",
+                "Registration.Api", "CreateRegistration", correlationId, existing.Id, requestedCourseId, ApiErrorCodes.InvalidStateTransition, sw.ElapsedMilliseconds);
             return CreateProblem(
                 StatusCodes.Status409Conflict,
                 ApiErrorCodes.InvalidStateTransition,
@@ -211,6 +265,10 @@ public static class RegistrationEndpoints
                 try
                 {
                     var course = await capacityClient.GetCourseAsync(existing.CourseId, correlationId, ct);
+                    sw.Stop();
+                    logger.LogInformation(
+                        "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} RegistrationId={RegistrationId} CourseId={CourseId} Result={Result} DurationMs={DurationMs}",
+                        "Registration.Api", "CreateRegistration", correlationId, existing.Id, existing.CourseId, "IdempotentReplayConfirmed", sw.ElapsedMilliseconds);
                     return Results.Created(
                         $"/api/registrations/{existing.Id:D}",
                         new CreateRegistrationResponse(
@@ -222,13 +280,18 @@ public static class RegistrationEndpoints
                 }
                 catch (RpcException ex)
                 {
-                    return MapGrpcFailure(ex, correlationId);
+                    sw.Stop();
+                    return MapGrpcFailure(ex, "CreateRegistration", correlationId, logger, sw.ElapsedMilliseconds, existing.Id, existing.CourseId);
                 }
 
             case RegistrationStatus.Pending:
-                return await ExecuteReserveOutcomeAsync(existing, correlationId, saga, ct);
+                return await ExecuteReserveOutcomeAsync(existing, correlationId, saga, logger, sw, ct);
 
             case RegistrationStatus.Rejected:
+                sw.Stop();
+                logger.LogWarning(
+                    "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} RegistrationId={RegistrationId} CourseId={CourseId} ErrorCode={ErrorCode} DurationMs={DurationMs}",
+                    "Registration.Api", "CreateRegistration", correlationId, existing.Id, existing.CourseId, ApiErrorCodes.CourseFull, sw.ElapsedMilliseconds);
                 return CreateProblem(
                     StatusCodes.Status409Conflict,
                     ApiErrorCodes.CourseFull,
@@ -237,6 +300,10 @@ public static class RegistrationEndpoints
                     correlationId);
 
             default:
+                sw.Stop();
+                logger.LogWarning(
+                    "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} RegistrationId={RegistrationId} CourseId={CourseId} ErrorCode={ErrorCode} DurationMs={DurationMs}",
+                    "Registration.Api", "CreateRegistration", correlationId, existing.Id, existing.CourseId, ApiErrorCodes.InvalidStateTransition, sw.ElapsedMilliseconds);
                 return CreateProblem(
                     StatusCodes.Status409Conflict,
                     ApiErrorCodes.InvalidStateTransition,
@@ -250,6 +317,8 @@ public static class RegistrationEndpoints
         Domain.Registration registration,
         string correlationId,
         IRegistrationSagaService saga,
+        ILogger logger,
+        Stopwatch sw,
         CancellationToken ct)
     {
         ReserveOutcome outcome;
@@ -259,9 +328,11 @@ public static class RegistrationEndpoints
         }
         catch (RpcException ex)
         {
-            return MapGrpcFailure(ex, correlationId);
+            sw.Stop();
+            return MapGrpcFailure(ex, "CreateRegistration", correlationId, logger, sw.ElapsedMilliseconds, registration.Id, registration.CourseId);
         }
 
+        sw.Stop();
         return outcome.Kind switch
         {
             ReserveOutcomeKind.Confirmed => Results.Created(
@@ -302,12 +373,19 @@ public static class RegistrationEndpoints
         IRegistrationRepository repository,
         IRegistrationSagaService saga,
         ICapacityGrpcClient capacityClient,
+        ILoggerFactory loggerFactory,
         CancellationToken ct)
     {
+        var logger = loggerFactory.CreateLogger("Registration.Api.Endpoints");
         var correlationId = GetCorrelationId(http);
+        var sw = Stopwatch.StartNew();
         var registration = await repository.GetByIdAsync(id, ct);
         if (registration is null)
         {
+            sw.Stop();
+            logger.LogWarning(
+                "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} RegistrationId={RegistrationId} ErrorCode={ErrorCode} DurationMs={DurationMs}",
+                "Registration.Api", "CancelRegistration", correlationId, id, ApiErrorCodes.RegistrationNotFound, sw.ElapsedMilliseconds);
             return CreateProblem(
                 StatusCodes.Status404NotFound,
                 ApiErrorCodes.RegistrationNotFound,
@@ -318,11 +396,15 @@ public static class RegistrationEndpoints
 
         if (registration.Status == RegistrationStatus.Cancelled)
         {
-            return await BuildIdempotentCancelledResponseAsync(registration, correlationId, capacityClient, ct);
+            return await BuildIdempotentCancelledResponseAsync(registration, correlationId, capacityClient, logger, sw, ct);
         }
 
         if (registration.Status is RegistrationStatus.Pending or RegistrationStatus.Rejected)
         {
+            sw.Stop();
+            logger.LogWarning(
+                "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} RegistrationId={RegistrationId} CourseId={CourseId} ErrorCode={ErrorCode} DurationMs={DurationMs}",
+                "Registration.Api", "CancelRegistration", correlationId, id, registration.CourseId, ApiErrorCodes.InvalidStateTransition, sw.ElapsedMilliseconds);
             return CreateProblem(
                 StatusCodes.Status409Conflict,
                 ApiErrorCodes.InvalidStateTransition,
@@ -339,11 +421,15 @@ public static class RegistrationEndpoints
                 var reloaded = await repository.GetByIdAsync(id, ct);
                 if (reloaded?.Status == RegistrationStatus.Cancelled)
                 {
-                    return await BuildIdempotentCancelledResponseAsync(reloaded, correlationId, capacityClient, ct);
+                    return await BuildIdempotentCancelledResponseAsync(reloaded, correlationId, capacityClient, logger, sw, ct);
                 }
 
                 if (reloaded?.Status != RegistrationStatus.Cancelling)
                 {
+                    sw.Stop();
+                    logger.LogWarning(
+                        "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} RegistrationId={RegistrationId} CourseId={CourseId} ErrorCode={ErrorCode} DurationMs={DurationMs}",
+                        "Registration.Api", "CancelRegistration", correlationId, id, registration.CourseId, ApiErrorCodes.InvalidStateTransition, sw.ElapsedMilliseconds);
                     return CreateProblem(
                         StatusCodes.Status409Conflict,
                         ApiErrorCodes.InvalidStateTransition,
@@ -363,9 +449,11 @@ public static class RegistrationEndpoints
         }
         catch (RpcException ex)
         {
-            return MapGrpcFailure(ex, correlationId);
+            sw.Stop();
+            return MapGrpcFailure(ex, "CancelRegistration", correlationId, logger, sw.ElapsedMilliseconds, registration.Id, registration.CourseId);
         }
 
+        sw.Stop();
         if (!outcome.Succeeded)
         {
             return CreateProblem(
@@ -387,11 +475,17 @@ public static class RegistrationEndpoints
         Domain.Registration registration,
         string correlationId,
         ICapacityGrpcClient capacityClient,
+        ILogger logger,
+        Stopwatch sw,
         CancellationToken ct)
     {
         try
         {
             var course = await capacityClient.GetCourseAsync(registration.CourseId, correlationId, ct);
+            sw.Stop();
+            logger.LogInformation(
+                "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} RegistrationId={RegistrationId} CourseId={CourseId} Result={Result} DurationMs={DurationMs}",
+                "Registration.Api", "CancelRegistration", correlationId, registration.Id, registration.CourseId, "IdempotentReplayCancelled", sw.ElapsedMilliseconds);
             return Results.Ok(new CancelRegistrationResponse(
                 registration.Id,
                 RegistrationStatus.Cancelled.ToString(),
@@ -400,7 +494,8 @@ public static class RegistrationEndpoints
         }
         catch (RpcException ex)
         {
-            return MapGrpcFailure(ex, correlationId);
+            sw.Stop();
+            return MapGrpcFailure(ex, "CancelRegistration", correlationId, logger, sw.ElapsedMilliseconds, registration.Id, registration.CourseId);
         }
     }
 
@@ -410,12 +505,19 @@ public static class RegistrationEndpoints
         HttpContext http,
         IRegistrationRepository repository,
         ICapacityGrpcClient capacityClient,
+        ILoggerFactory loggerFactory,
         CancellationToken ct)
     {
+        var logger = loggerFactory.CreateLogger("Registration.Api.Endpoints");
         var correlationId = GetCorrelationId(http);
+        var sw = Stopwatch.StartNew();
         var normalizedStatus = string.IsNullOrWhiteSpace(status) ? "active" : status.Trim().ToLowerInvariant();
         if (normalizedStatus is not ("active" or "all"))
         {
+            sw.Stop();
+            logger.LogWarning(
+                "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} ErrorCode={ErrorCode} DurationMs={DurationMs}",
+                "Registration.Api", "ListStudentRegistrations", correlationId, ApiErrorCodes.ValidationError, sw.ElapsedMilliseconds);
             return CreateProblem(
                 StatusCodes.Status400BadRequest,
                 ApiErrorCodes.ValidationError,
@@ -426,6 +528,10 @@ public static class RegistrationEndpoints
 
         if (!await repository.StudentExistsAsync(studentId, ct))
         {
+            sw.Stop();
+            logger.LogWarning(
+                "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} ErrorCode={ErrorCode} DurationMs={DurationMs}",
+                "Registration.Api", "ListStudentRegistrations", correlationId, ApiErrorCodes.StudentNotFound, sw.ElapsedMilliseconds);
             return CreateProblem(
                 StatusCodes.Status404NotFound,
                 ApiErrorCodes.StudentNotFound,
@@ -453,7 +559,8 @@ public static class RegistrationEndpoints
             }
             catch (RpcException ex)
             {
-                return MapGrpcFailure(ex, correlationId);
+                sw.Stop();
+                return MapGrpcFailure(ex, "ListStudentRegistrations", correlationId, logger, sw.ElapsedMilliseconds);
             }
         }
 
@@ -471,14 +578,31 @@ public static class RegistrationEndpoints
             })
             .ToList();
 
+        sw.Stop();
+        logger.LogInformation(
+            "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} Result={Result} DurationMs={DurationMs}",
+            "Registration.Api", "ListStudentRegistrations", correlationId, "OK", sw.ElapsedMilliseconds);
+
         return Results.Ok(new StudentRegistrationsResponse(studentId, items));
     }
 
-    private static IResult MapGrpcFailure(RpcException ex, string correlationId)
+    private static IResult MapGrpcFailure(
+        RpcException ex,
+        string operation,
+        string correlationId,
+        ILogger logger,
+        long durationMs,
+        Guid? registrationId = null,
+        Guid? courseId = null)
     {
         var status = ex.StatusCode == StatusCode.DeadlineExceeded
             ? StatusCodes.Status504GatewayTimeout
             : StatusCodes.Status503ServiceUnavailable;
+
+        logger.LogWarning(
+            ex,
+            "Service={ServiceName} Operation={Operation} CorrelationId={CorrelationId} RegistrationId={RegistrationId} CourseId={CourseId} ErrorCode={ErrorCode} GrpcStatus={GrpcStatus} DurationMs={DurationMs}",
+            "Registration.Api", operation, correlationId, registrationId, courseId, ApiErrorCodes.CapacityServiceUnavailable, ex.StatusCode, durationMs);
 
         return CreateProblem(
             status,
