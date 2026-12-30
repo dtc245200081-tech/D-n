@@ -1,6 +1,6 @@
 Họ và Tên: Nguyễn Trung Hiếu
 Mã sinh viên:DTC245200081
-#Đề tài 2: Hệ thống Đăng ký Học phần Thời gian thực (.NET 10)
+# Đề tài 2: Hệ thống Đăng ký Học phần Thời gian thực (.NET 10)
 
 Hệ thống phân tán mô phỏng cổng đăng ký học phần theo thời gian thực với kiến trúc tách biệt dữ liệu theo service:
 - `src/Registration.Api` — REST API (`/api/*`), điều phối Saga đăng ký/hủy, Outbox Publisher, sở hữu `registration_db`
